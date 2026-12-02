@@ -289,9 +289,10 @@ function ppDecisionTerms(){
 function ppCompactSummary(label,amount,frequency,duration,start){
  const el=make('div','ppProposalSummary');el.append(make('span','muted',label),make('strong','',('$'+(amount||'—'))+' · '+(frequency||'Monthly')+' · '+(duration||'—')+' months'+(start?' · Starts '+start:'')));if(rec.arrangement==='Initial payment + monthly installments'){const initial=/borrower/i.test(label)?rec.initialPayment:(staff.decision.analystInitialPayment||rec.initialPayment);el.append(make('span','','Initial payment: $'+initial+' · Remaining balance: $'+(Number(rec.amount)-Number(initial)).toFixed(2)));}return el;
 }
+function ppHasInitialPayment(){return rec.arrangement==='Initial payment + monthly installments'&&Number(staff.decision.analystInitialPayment??rec.initialPayment)>0}
 function ppConditionPicker(selected,otherText){
  const section=make('section','ppDecisionSection ppCompactConditions');section.append(make('h3','','Recommended Conditions'));
- const checks=make('div','ppDecisionChecks');ppConditionOptions.forEach(option=>{const label=make('label'),check=document.createElement('input');check.type='checkbox';check.value=option;check.className='ppConditionCheck';check.checked=(selected||[]).includes(option);label.append(check,document.createTextNode(option));checks.append(label)});section.append(checks);
+ const checks=make('div','ppDecisionChecks');ppConditionOptions.filter(option=>option!==ppInitialCondition||ppHasInitialPayment()).forEach(option=>{const label=make('label'),check=document.createElement('input');check.type='checkbox';check.value=option;check.className='ppConditionCheck';check.checked=(selected||[]).includes(option);label.append(check,document.createTextNode(option));checks.append(label)});section.append(checks);
  const other=modalField('additionalConditions','Specify Other Conditions *','textarea',otherText||'');section.append(other);
  const toggle=()=>other.classList.toggle('hidden',![...checks.querySelectorAll('.ppConditionCheck:checked')].some(e=>e.value==='Other conditions'));checks.addEventListener('change',toggle);toggle();return section;
 }
@@ -302,7 +303,8 @@ function ppAnalystTerms(){
  [['analystInstallment','Installment Amount ($) *','number',a.analystInstallment||rec.installment],['analystFrequency','Frequency *','select',a.analystFrequency||rec.frequency||'Monthly',['Monthly','Quarterly','Other']],['analystDuration','Duration (months) *','number',a.analystDuration||rec.duration],['analystStart','Start Date *','date',a.analystStart||rec.startDate||'']].forEach(([id,title,kind,value,opts])=>grid.append(modalField(id,title,kind,value||'',opts||[])));
  section.append(grid);const toggle=()=>grid.classList.toggle('hidden',!check.checked);check.addEventListener('change',toggle);toggle();return section;
 }
-const ppConditionOptions=['Enhanced financial reporting','Reserve / distribution restrictions','Senior or public lender consent','Interim financial milestones','Other conditions'];
+const ppInitialCondition='Receipt of initial payment by the due date';
+const ppConditionOptions=[ppInitialCondition,'Enhanced financial reporting','Reserve / distribution restrictions','Senior or public lender consent','Interim financial milestones','Other conditions'];
 function openAction(a){
  action=a;$('actionMenu').classList.add('hidden');const d=staff.decision;
  const names={assign:'Assign Reviewer',return:'Return to Borrower',submit:'Submit for Supervisor Approval',review:'Review Recommendation',issue:'Issue Determination to Applicant'};
@@ -317,7 +319,9 @@ function openAction(a){
   section.append(ppCompactSummary('Staff recommended payment plan',changed?d.analystInstallment:rec.installment,changed?d.analystFrequency:rec.frequency,changed?d.analystDuration:rec.duration,changed?d.analystStart:rec.startDate));
   if(changed)section.append(make('div','muted ppApprovalOriginal','Borrower proposed '+(rec.initialPayment?'initial payment $'+rec.initialPayment+' + ':'')+'$'+(rec.installment||'—')+' · '+(rec.frequency||'Monthly')+' · '+(rec.duration||'—')+' months'));
   const conditionArea=make('div');section.append(conditionArea);
-  const draw=()=>{conditionArea.replaceChildren();if(outcome.querySelector('select').value==='Approve with Conditions')conditionArea.append(ppConditionPicker(d.analystConditions,d.analystOtherConditions))};
+  let selectedConditions=d.recommendation==='Approve with Conditions'&&Array.isArray(d.analystConditions)?[...d.analystConditions]:(ppHasInitialPayment()?[ppInitialCondition]:[]);
+  let otherConditions=d.analystOtherConditions||'';
+  const draw=()=>{if(conditionArea.querySelector('.ppConditionCheck')){selectedConditions=[...conditionArea.querySelectorAll('.ppConditionCheck:checked')].map(x=>x.value);otherConditions=conditionArea.querySelector('[data-field=additionalConditions]')?.value||''}conditionArea.replaceChildren();if(outcome.querySelector('select').value==='Approve with Conditions')conditionArea.append(ppConditionPicker(selectedConditions,otherConditions))};
   outcome.querySelector('select').addEventListener('change',draw);draw();
   section.append(modalField('rationale','Analyst Internal Comments / Rationale (Staff Only)','textarea',d.rationale||''));
   body.append(section);
@@ -425,7 +429,16 @@ const final=()=>/^(approved|rejected|denied|closed|approved with conditions)/i.t
 const approved=()=>/^approved/i.test(status());
 const getSummary=()=>localStorage.getItem('lahd-borrower-explanation:'+location.pathname+':'+(new URLSearchParams(location.search).get('requestId')||'demo'))||'The determination and applicable terms are described in the approved arrangement.';
 const label=()=>config.type==='Payment Plan'?'Payment Plan Determination':config.type==='RRA Dispute'?'RRA Dispute Determination':'Financial Hardship Determination';
-function letterText(d){const date=d.finalizedAt?new Date(d.finalizedAt).toLocaleDateString('en-US'):new Date(d.generatedAt).toLocaleDateString('en-US');return `LOS ANGELES HOUSING DEPARTMENT\n${label()} — ${d.state==='Final'?'FINAL':'DRAFT FOR SUPERVISOR REVIEW'}\n\nDate: ${date}\nRequest: ${requestId()}\nRequest Type: ${config.type}\n\nSubject: ${label()}\n\n${d.body||'The determination and associated terms are subject to supervisor review.'}\n\n${d.state==='Final'?'Decision: '+(d.decision||'Approved')+'\nFinalized: '+new Date(d.finalizedAt).toLocaleString('en-US'):'DRAFT — NOT FOR BORROWER DISTRIBUTION'}\n\nLAHD Asset Management`}
+function letterConditions(d){
+ const modal=document.querySelector(config.modal);const live=d.state!=='Final'&&modal?.classList.contains('open')&&safe($(config.modalTitle)?.textContent)==='Submit for Supervisor Approval';
+ let decision={};try{decision=JSON.parse(sessionStorage.getItem('lahdPaymentPlanStaff:'+requestId())||'{}').decision||{}}catch(e){}
+ const conditional=live?modal.querySelector('[data-field=recommendation]')?.value==='Approve with Conditions':d.state==='Final'?decision.outcome==='Approved with Conditions':decision.recommendation==='Approve with Conditions';
+ if(!conditional)return '';
+ const conditions=live?[...modal.querySelectorAll('.ppConditionCheck:checked')].map(x=>x.value):d.state==='Final'?(decision.conditions||[]):(decision.analystConditions||[]);
+ const other=live?modal.querySelector('[data-field=additionalConditions]')?.value:d.state==='Final'?decision.additionalConditions:decision.analystOtherConditions;
+ return conditions.length?'\n\nConditions of approval:\n'+conditions.map(c=>'- '+(c==='Other conditions'&&other?other:c)).join('\n'):'';
+}
+function letterText(d){const date=d.finalizedAt?new Date(d.finalizedAt).toLocaleDateString('en-US'):new Date(d.generatedAt).toLocaleDateString('en-US');return `LOS ANGELES HOUSING DEPARTMENT\n${label()} — ${d.state==='Final'?'FINAL':'DRAFT FOR SUPERVISOR REVIEW'}\n\nDate: ${date}\nRequest: ${requestId()}\nRequest Type: ${config.type}\n\nSubject: ${label()}\n\n${d.body||'The determination and associated terms are subject to supervisor review.'}${letterConditions(d)}\n\n${d.state==='Final'?'Decision: '+(d.decision||'Approved')+'\nFinalized: '+new Date(d.finalizedAt).toLocaleString('en-US'):'DRAFT — NOT FOR BORROWER DISTRIBUTION'}\n\nLAHD Asset Management`}
 function ensureDraft(){let d=read();if(!d){d={state:'Draft',generatedAt:new Date().toISOString(),body:getSummary(),decision:'',version:1};save(d);audit('Draft determination letter generated')}return d}
 function audit(message){const host=document.querySelector(config.activity);if(host){const entry=document.createElement('div');entry.className='lahd-letter-audit';entry.style.cssText='padding:12px;border-bottom:1px solid #dce5ee';entry.textContent=`${new Date().toLocaleString()} — ${message}`;host.prepend(entry)}}
 function generate(force){let d=read();if(d?.state==='Final')return d;if(!d||force){d={state:'Draft',generatedAt:new Date().toISOString(),body:getSummary(),version:(d?.version||0)+1};save(d);audit(force?'Draft determination letter regenerated':'Draft determination letter generated')}return d}
