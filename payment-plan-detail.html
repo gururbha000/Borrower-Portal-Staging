@@ -102,33 +102,53 @@ const panel=assocPanel('AHIS Project / Loan Association',assocState.loanValidate
 if(editing){const searchLabel=make('label','ppSearchLabel','FIND AHIS LOAN');panel.append(searchLabel);const sr=make('div','ppSearchRow');const inp=make('input');inp.placeholder='Start typing loan # or project name...';const btn=make('button','primary','Search');sr.append(inp,btn);panel.append(sr);const results=make('div');panel.append(results);const find=()=>{results.replaceChildren();const q=inp.value.trim().toLowerCase();ahisLoans.filter(x=>!q||x.loan.toLowerCase().includes(q)||x.project.toLowerCase().includes(q)).forEach(x=>{const r=make('div','ppResult');r.append(make('span','',x.loan+' · '+x.project));const add=make('button','primary','Add');add.disabled=assocDraft.loans.includes(x.loan);add.onclick=()=>{if(!assocDraft.loans.includes(x.loan))assocDraft.loans.push(x.loan);paintChips();find()};r.append(add);results.append(r)})};btn.onclick=find;inp.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();find()}};
 const label=make('strong','','Loans Associated with this Request: ');panel.append(label);const chips=make('div','ppChips');panel.append(chips);function paintChips(){chips.replaceChildren();assocDraft.loans.forEach(l=>chips.append(chip(l,()=>{assocDraft.loans=assocDraft.loans.filter(x=>x!==l);paintChips();find()})))}paintChips();assocButtons(panel,()=>{const old=assocState.loans.join(', ')||'None',next=assocDraft.loans.join(', ')||'None';if(old!==next){assocState.loans=[...assocDraft.loans];assocState.loanValidated=false;assocState.invoiceValidated=false;audit('AHIS loan association updated','Previous: '+old+'; New: '+next+'. Invoice associations require review.','Edits / Changes')}editing=false;assocDraft=null;persist();renderStep()})}
 else{const chips=make('div','ppChips');(assocState.loans||[]).forEach(l=>chips.append(chip(l)));if(!chips.children.length)chips.append(make('span','muted','No AHIS loans associated'));panel.append(chips);const validate=make('button','ppValidate ppValidateCompact',assocState.loanValidated?'Remove Staff Validation':'Mark Staff Validated');validate.onclick=()=>{if(!assocState.loans.length)return alert('Associate an AHIS loan first.');assocState.loanValidated=!assocState.loanValidated;audit('AHIS loan association validation',assocState.loanValidated?'Staff Validated':'Validation removed','Edits / Changes');renderStep()};if(!assocState.loanValidated)if(!assocState.invoiceValidated)panel.append(validate)}}
+function ppMoney(v){return Number.isFinite(Number(v))&&String(v??'').trim()!==''?Number(v).toLocaleString('en-US',{style:'currency',currency:'USD'}):'—'}
+function ppReconcile(initial,installment,duration,frequency){
+ const money=v=>String(v??'').trim()!==''&&Number.isFinite(Number(v))&&Math.abs(Number(v)*100-Math.round(Number(v)*100))<0.00001;
+ const b=Math.round(Number(rec.amount)*100),a=Math.round(Number(initial)*100),p=Math.round(Number(installment)*100),m=Number(duration),n=frequency==='Monthly'?m:frequency==='Quarterly'?m/3:NaN;
+ const valid=money(rec.amount)&&money(initial)&&money(installment)&&b>0&&a>=0&&a<=b&&p>=0&&(a===b||p>0)&&Number.isInteger(n)&&n>0&&Number.isInteger(m)&&m>0;
+ const total=a+p*n,diff=b-total,rounding=valid&&diff!==0&&Math.abs(diff)<=Math.floor(n/2)&&p+diff>=0;
+ return {valid,n,remaining:(b-a)/100,total:total/100,diff:diff/100,rounding,final:(p+diff)/100,ok:valid&&(diff===0||rounding)};
+}
+function ppSavedReconciliation(){const d=staff.decision;return ppReconcile(rec.arrangement==='Initial payment + monthly installments'?(d.analystInitialPayment??rec.initialPayment):0,d.analystInstallment||rec.installment,d.analystDuration||rec.duration,d.analystFrequency||rec.frequency)}
+function ppNeedsReconciliation(){return !/deferral/i.test(rec.arrangement||'')||/installment/i.test(rec.arrangement||'')}
 function renderInvoiceAssociation(host){
  const d=staff.decision;
  const panel=assocPanel('Payment Plan Details — Staff Review',false);panel.querySelector('.ppAssocHeader span').remove();host.append(panel);
- const intro=make('div','ppSubmissionContext');intro.append(field('Circumstances',rec.circumstances||'—'),field('Requested Arrangement',rec.arrangement||'—'),field('Outstanding Amount',rec.amount?'$'+Number(rec.amount).toLocaleString():'—'),field('Deferral End',rec.deferralEnd||'—'));if(rec.arrangement==='Initial payment + monthly installments')intro.append(field('Borrower Remaining Balance ($)',rec.remainingBalance));panel.append(intro);
+ const intro=make('div','ppSubmissionContext');intro.append(field('Circumstances',rec.circumstances||'—'),field('Requested Arrangement',rec.arrangement||'—'),field('Outstanding Amount',ppMoney(rec.amount)));if(/deferral/i.test(rec.arrangement||''))intro.append(field('Deferral End',rec.deferralEnd||'—'));panel.append(intro);
  const fields=[...(rec.arrangement==='Initial payment + monthly installments'?[['analystInitialPayment','Initial Payment ($)',rec.initialPayment,'number']]:[]),['analystInstallment','Installment Amount ($)',rec.installment,'number'],['analystFrequency','Frequency',rec.frequency,'select'],['analystDuration','Duration (months)',rec.duration,'number'],['analystStart','Start Date',rec.startDate,'date']];
  const actual=(k,v)=>d[k]!==undefined&&d[k]!==''?String(d[k]):String(v??'');
  const table=make('table','ppCompareTable');const head=make('tr');['Payment Term','Borrower Proposed','Staff Recommended'].forEach(t=>head.append(make('th','',t)));table.append(head);panel.append(table);
  const controls={};
  fields.forEach(([k,label,original,kind])=>{
-  const proposed=String(original??''),value=actual(k,original),tr=make('tr');tr.append(make('td','',label),make('td','',proposed||'—'));const td=make('td');
+  const proposed=String(original??''),value=actual(k,original),tr=make('tr');tr.append(make('td','',label),make('td','',label.includes('($)')?ppMoney(proposed):proposed||'—'));const td=make('td');
   if(editing){let input;if(kind==='textarea')input=make('textarea');else if(kind==='select'){input=make('select');['Monthly','Quarterly','Other'].forEach(x=>{const opt=make('option','',x);opt.value=x;input.append(opt)})}else{input=make('input');input.type=kind;if(kind==='number')input.step='any'}input.className='ppTermInput';input.value=value;const comment=make('input','ppTermInput ppChangeComment');comment.placeholder='Reason for change (required if modified)';comment.value=d.termComments?.[k]||'';const update=()=>{const modified=input.value.trim()!==proposed;comment.hidden=!modified;comment.style.display=modified?'block':'none'};input.addEventListener('input',update);input.addEventListener('change',update);update();td.append(input,comment);controls[k]={input,comment,original:proposed,label}}
-  else{td.append(make('strong','',value||'—'));if(value!==proposed){td.append(make('span','ppChanged','Modified'));if(d.termComments?.[k])td.append(make('div','ppTermComment',d.termComments[k]))}}
+  else{td.append(make('strong','',label.includes('($)')?ppMoney(value):value||'—'));if(value!==proposed){td.append(make('span','ppChanged','Modified'));if(d.termComments?.[k])td.append(make('div','ppTermComment',d.termComments[k]))}}
   tr.append(td);table.append(tr)
  });
+ const upfront=rec.arrangement==='Initial payment + monthly installments';
+ const original=()=>ppReconcile(upfront?rec.initialPayment:0,rec.installment,rec.duration,rec.frequency);
+ const recommended=()=>{const val=(k,v)=>controls[k]?controls[k].input.value:actual(k,v);return ppReconcile(upfront?val('analystInitialPayment',rec.initialPayment):0,val('analystInstallment',rec.installment),val('analystDuration',rec.duration),val('analystFrequency',rec.frequency))};
+ const summaryRows=[];let saveButton;
+ if(ppNeedsReconciliation()){
+ const rows=[['Remaining Balance',r=>ppMoney(r.remaining)],['Number of Installments',r=>Number.isInteger(r.n)&&r.n>0?String(r.n):'—'],['Total Payment',r=>ppMoney(r.total)],['Difference',r=>ppMoney(r.diff)],['Validation',r=>!r.valid?'Invalid or unsupported payment terms':r.rounding?'Balanced with final installment of '+ppMoney(r.final):r.diff===0?'Balanced':r.diff>0?'Shortfall: '+ppMoney(r.diff):'Overpayment: '+ppMoney(-r.diff)]];
+ rows.forEach(([label,format])=>{const tr=make('tr');tr.style.background='#f5f8fb';const x=make('td'),y=make('td');tr.append(make('td','',label),x,y);table.append(tr);summaryRows.push({label,format,x,y})});
+ }
+ function refreshReconciliation(){const a=original(),b=recommended();summaryRows.forEach(({label,format,x,y})=>{x.textContent=format(a);y.textContent=format(b);if(label==='Validation'||label==='Difference'){x.style.color=a.ok?'#176b45':'#a33124';y.style.color=b.ok?'#176b45':'#a33124';x.style.fontWeight=y.style.fontWeight='600'}});if(saveButton){saveButton.disabled=ppNeedsReconciliation()&&!b.ok;saveButton.title=saveButton.disabled?'Correct the payment reconciliation before saving.':''}}
+ Object.values(controls).forEach(({input})=>{input.addEventListener('input',refreshReconciliation);input.addEventListener('change',refreshReconciliation)});refreshReconciliation();
  const footer=make('div','ppAssocFooter');panel.append(footer);
  if(editing){
-  const cancel=make('button','','Cancel'),save=make('button','primary','Save Step 3');footer.append(cancel,save);
+  const cancel=make('button','','Cancel'),save=make('button','primary','Save Step 3');footer.append(cancel,save);saveButton=save;refreshReconciliation();
   cancel.onclick=()=>{editing=false;assocDraft=null;renderStep()};
   save.onclick=()=>{
    const updates={},comments={};
    for(const [k,o] of Object.entries(controls)){
     const v=o.input.value.trim();
-    if(['analystInitialPayment','analystInstallment','analystDuration'].includes(k)&&v&&!(Number(v)>0)){alert('Enter a positive value for '+o.label);return}
+    if(['analystInitialPayment','analystInstallment','analystDuration'].includes(k)&&v&&(Number(v)<0||!Number.isFinite(Number(v)))){alert('Enter a positive value for '+o.label);return}
     if(v!==o.original&&!o.comment.value.trim()){alert('Enter a comment for the change to '+o.label);o.comment.focus();return}
     updates[k]=v;comments[k]=v!==o.original?o.comment.value.trim():'';
    }
-   if(rec.arrangement==='Initial payment + monthly installments'){const upfront=Number(updates.analystInitialPayment),balance=Number(rec.amount),n=Number(updates.analystDuration);if(!(upfront>0&&upfront<balance&&Number.isInteger(n)&&n>0&&updates.analystFrequency==='Monthly')){alert('Enter an initial payment below the outstanding amount, a whole-month duration and monthly frequency.');return}if(Math.abs(Number(updates.analystInstallment)*n-(balance-upfront))>0.005*n+0.01){alert('Installments must cover the remaining balance (allowing for rounding).');return}}
+   if(ppNeedsReconciliation()&&!recommended().ok){alert('Correct the payment reconciliation before saving.');return}
    const changed=fields.filter(([k,,v])=>updates[k]!==String(v??''));
    Object.assign(d,updates,{termComments:comments,analystTermsChoice:changed.length?'modify':'accept'});
    const old=assocState.invoice||'None',next=assocDraft.invoice||'';
@@ -339,6 +359,7 @@ function submitAction(){
   if(!values.rationale){alert('Enter Analyst Comments / Rationale before submitting.');return}
   const recommendation=values.recommendation;
   if(!recommendation){alert('Select a recommended outcome.');return}
+  if(ppNeedsReconciliation()&&!ppSavedReconciliation().ok){alert('Correct the recommended payment terms in Step 3 before submitting.');return}
   const selected=[...body.querySelectorAll('.ppConditionCheck:checked')].map(x=>x.value);
   const other=body.querySelector('[data-field=additionalConditions]')?.value.trim()||'';
   if(recommendation==='Approve with Conditions'&&!selected.length){alert('Select at least one recommended condition.');return}
@@ -361,6 +382,7 @@ function submitAction(){
   }else{
    const recommendation=d.recommendation;
    if(!recommendation){alert('Submit an analyst recommendation before approval.');return}
+   if(ppNeedsReconciliation()&&!ppSavedReconciliation().ok){alert('Return to analyst to correct the payment reconciliation.');return}
    const outcome=recommendation==='Refer to Loan Restructuring'?'Referred for Loan Restructuring':recommendation==='Approve'?'Approved':recommendation==='Approve with Conditions'?'Approved with Conditions':'Denied';
    Object.assign(d,{outcome,supervisorDecision:'Approved',supervisorComments:values.internalComments||'',decidedAt:new Date().toISOString().slice(0,10),issuedAt:''});
    d.installmentAmount=d.analystInstallment||rec.installment||'';
