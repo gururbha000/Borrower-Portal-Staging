@@ -70,7 +70,8 @@
 const $=id=>document.getElementById(id), key='lahdPaymentPlanRequests', requestId=new URLSearchParams(location.search).get('requestId');
 let list=[];try{list=JSON.parse(sessionStorage.getItem(key)||'[]')}catch(e){}if(!Array.isArray(list))list=[];
 let rec=list.find(x=>x&&x.id===requestId);if(!rec && !requestId)rec=list[0];
-if(!rec&&(!requestId||requestId==='PP-2026-001'))rec={id:'PP-2026-001',project:'Arlington Square',loan:'14-121637-001',requester:'Maria Hernandez',organization:'Arlington Housing LLC',phone:'(213) 555-0102',email:'maria@example.org',invoice:'RRA-2026-1001',year:'2026',amount:'18750',circumstances:'Temporary revenue shortfall',arrangement:'Installment payments',installment:'3125',frequency:'Monthly',duration:'6',status:'Submitted',documents:[],created:'2026-11-10T10:00:00'};
+const PP_DEMO={"id": "PP-2026-001", "project": "Arlington Square", "loan": "14-121637-001", "requester": "Maria Hernandez", "organization": "Arlington Housing LLC", "phone": "(213) 555-0102", "email": "maria@example.org", "invoice": "RRA-2026-1001", "year": "2026", "amount": "12500", "circumstances": "Temporary revenue shortfall; requesting an initial payment followed by monthly installments.", "arrangement": "Initial payment + monthly installments", "initialPayment": "3750", "remainingBalance": "8750", "installment": "875", "frequency": "Monthly", "duration": "10", "startDate": "2027-01-01", "status": "Submitted", "documents": [{"category": "Formal Request Letter — Signed and Dated", "files": ["Sample_Request_Letter.pdf"]}, {"category": "Most Recent CPA-Audited Financial Statements (AFS)", "files": ["Sample_AFS.pdf"]}], "created": "2026-11-10T10:00:00", "associatedLoans": ["14-121637-001"], "sample": true};
+if(!rec&&(!requestId||requestId===PP_DEMO.id)){rec=PP_DEMO;list.unshift(rec);sessionStorage.setItem(key,JSON.stringify(list));}
 if(!rec){$('reviewLayout').innerHTML='<div class="panel">Request not found in this browser session. Open the request from the Staff Dashboard.</div>';return;}
 const storeKey='lahdPaymentPlanStaff:'+rec.id;let staff={};try{staff=JSON.parse(sessionStorage.getItem(storeKey)||'{}')}catch(e){}staff.assoc=staff.assoc||{};staff.review=staff.review||{};staff.docs=staff.docs||{};staff.decision=staff.decision||{};staff.activity=staff.activity||[];staff.status=staff.status||rec.status||'Submitted';
 if(!staff.activity.length)staff.activity.push({at:rec.created||new Date().toISOString(),action:'Request submitted',by:rec.requester||'Borrower',details:'Payment Plan request received',type:'Workflow'});
@@ -104,14 +105,14 @@ else{const chips=make('div','ppChips');(assocState.loans||[]).forEach(l=>chips.a
 function renderInvoiceAssociation(host){
  const d=staff.decision;
  const panel=assocPanel('Payment Plan Details — Staff Review',false);panel.querySelector('.ppAssocHeader span').remove();host.append(panel);
- const intro=make('div','ppSubmissionContext');intro.append(field('Circumstances',rec.circumstances||'—'),field('Requested Arrangement',rec.arrangement||'—'),field('Delinquent Amount',rec.amount?'$'+Number(rec.amount).toLocaleString():'—'),field('Deferral End',rec.deferralEnd||'—'));panel.append(intro);
- const fields=[['analystInstallment','Payment Amount',rec.installment,'number'],['analystFrequency','Frequency',rec.frequency,'select'],['analystDuration','Duration (months)',rec.duration,'number'],['analystStart','Start Date',rec.startDate,'date']];
+ const intro=make('div','ppSubmissionContext');intro.append(field('Circumstances',rec.circumstances||'—'),field('Requested Arrangement',rec.arrangement||'—'),field('Outstanding Amount',rec.amount?'$'+Number(rec.amount).toLocaleString():'—'),field('Deferral End',rec.deferralEnd||'—'));if(rec.arrangement==='Initial payment + monthly installments')intro.append(field('Borrower Remaining Balance ($)',rec.remainingBalance));panel.append(intro);
+ const fields=[...(rec.arrangement==='Initial payment + monthly installments'?[['analystInitialPayment','Initial Payment ($)',rec.initialPayment,'number']]:[]),['analystInstallment','Installment Amount ($)',rec.installment,'number'],['analystFrequency','Frequency',rec.frequency,'select'],['analystDuration','Duration (months)',rec.duration,'number'],['analystStart','Start Date',rec.startDate,'date']];
  const actual=(k,v)=>d[k]!==undefined&&d[k]!==''?String(d[k]):String(v??'');
  const table=make('table','ppCompareTable');const head=make('tr');['Payment Term','Borrower Proposed','Staff Recommended'].forEach(t=>head.append(make('th','',t)));table.append(head);panel.append(table);
  const controls={};
  fields.forEach(([k,label,original,kind])=>{
   const proposed=String(original??''),value=actual(k,original),tr=make('tr');tr.append(make('td','',label),make('td','',proposed||'—'));const td=make('td');
-  if(editing){let input;if(kind==='textarea')input=make('textarea');else if(kind==='select'){input=make('select');['Monthly','Quarterly','Other'].forEach(x=>{const opt=make('option','',x);opt.value=x;input.append(opt)})}else{input=make('input');input.type=kind}input.className='ppTermInput';input.value=value;const comment=make('input','ppTermInput ppChangeComment');comment.placeholder='Reason for change (required if modified)';comment.value=d.termComments?.[k]||'';const update=()=>{const modified=input.value.trim()!==proposed;comment.hidden=!modified;comment.style.display=modified?'block':'none'};input.addEventListener('input',update);input.addEventListener('change',update);update();td.append(input,comment);controls[k]={input,comment,original:proposed,label}}
+  if(editing){let input;if(kind==='textarea')input=make('textarea');else if(kind==='select'){input=make('select');['Monthly','Quarterly','Other'].forEach(x=>{const opt=make('option','',x);opt.value=x;input.append(opt)})}else{input=make('input');input.type=kind;if(kind==='number')input.step='any'}input.className='ppTermInput';input.value=value;const comment=make('input','ppTermInput ppChangeComment');comment.placeholder='Reason for change (required if modified)';comment.value=d.termComments?.[k]||'';const update=()=>{const modified=input.value.trim()!==proposed;comment.hidden=!modified;comment.style.display=modified?'block':'none'};input.addEventListener('input',update);input.addEventListener('change',update);update();td.append(input,comment);controls[k]={input,comment,original:proposed,label}}
   else{td.append(make('strong','',value||'—'));if(value!==proposed){td.append(make('span','ppChanged','Modified'));if(d.termComments?.[k])td.append(make('div','ppTermComment',d.termComments[k]))}}
   tr.append(td);table.append(tr)
  });
@@ -123,10 +124,11 @@ function renderInvoiceAssociation(host){
    const updates={},comments={};
    for(const [k,o] of Object.entries(controls)){
     const v=o.input.value.trim();
-    if(['analystInstallment','analystDuration'].includes(k)&&v&&!(Number(v)>0)){alert('Enter a positive value for '+o.label);return}
+    if(['analystInitialPayment','analystInstallment','analystDuration'].includes(k)&&v&&!(Number(v)>0)){alert('Enter a positive value for '+o.label);return}
     if(v!==o.original&&!o.comment.value.trim()){alert('Enter a comment for the change to '+o.label);o.comment.focus();return}
     updates[k]=v;comments[k]=v!==o.original?o.comment.value.trim():'';
    }
+   if(rec.arrangement==='Initial payment + monthly installments'){const upfront=Number(updates.analystInitialPayment),balance=Number(rec.amount),n=Number(updates.analystDuration);if(!(upfront>0&&upfront<balance&&Number.isInteger(n)&&n>0&&updates.analystFrequency==='Monthly')){alert('Enter an initial payment below the outstanding amount, a whole-month duration and monthly frequency.');return}if(Math.abs(Number(updates.analystInstallment)*n-(balance-upfront))>0.005*n+0.01){alert('Installments must cover the remaining balance (allowing for rounding).');return}}
    const changed=fields.filter(([k,,v])=>updates[k]!==String(v??''));
    Object.assign(d,updates,{termComments:comments,analystTermsChoice:changed.length?'modify':'accept'});
    const old=assocState.invoice||'None',next=assocDraft.invoice||'';
@@ -182,16 +184,16 @@ function renderDecision(){
  const approvedFrequency=d.frequency||rec.frequency;
  const approvedDuration=d.analystDuration||rec.duration;
  const modified=d.termsChoice==='modify';
- const proposalRows=[['Proposed Arrangement',rec.arrangement],['Proposed Installment',rec.installment?'$'+rec.installment:''],['Proposed Frequency',rec.frequency],['Proposed Duration',rec.duration?rec.duration+' months':'']];
+ const upfrontRows=rec.arrangement==='Initial payment + monthly installments'?[['Initial Payment ($)',rec.initialPayment],['Remaining Balance ($)',rec.remainingBalance]]:[];const approvedUpfront=d.analystInitialPayment||rec.initialPayment;const proposalRows=[...upfrontRows,['Proposed Arrangement',rec.arrangement],['Proposed Installment',rec.installment?'$'+rec.installment:''],['Proposed Frequency',rec.frequency],['Proposed Duration',rec.duration?rec.duration+' months':'']];
  const decisionRows=[['Final Outcome',outcome],['Analyst Recommendation',d.recommendation],['Supervisor Decision',d.supervisorDecision],['Supervisor',d.supervisor||'Designated Asset Management Supervisor'],['Decision Date',d.decidedAt]];
- const arrangementRows=[['Invoice #',invoice],['Delinquent Amount',rec.amount?'$'+rec.amount:''],['Approved Payment',approvedAmount?'$'+approvedAmount+' · '+(approvedFrequency||'')+' · '+(approvedDuration?approvedDuration+' months':''):'—'],['Start Date',d.startDate],['Terms',modified?'Modified Terms':'Accepted Proposed Terms']];
+ const arrangementRows=[...(upfrontRows.length?[['Initial Payment ($)',approvedUpfront],['Remaining Balance ($)',(Number(rec.amount)-Number(approvedUpfront)).toFixed(2)]]:[]),['Invoice #',invoice],['Outstanding Amount',rec.amount?'$'+rec.amount:''],['Approved Payment',approvedAmount?'$'+approvedAmount+' · '+(approvedFrequency||'')+' · '+(approvedDuration?approvedDuration+' months':''):'—'],['Start Date',d.startDate],['Terms',modified?'Modified Terms':'Accepted Proposed Terms']];
  if(!hasDecision){
   host.append(grid(card('Decision',decisionRows),card('Borrower Proposed Payment Plan',proposalRows)));
   host.append(make('p','ppDecisionHelp',d.supervisorDecision==='Return'?'Returned for analyst revision.':d.supervisorDecision==='Reject'?'Supervisor rejected the recommendation.':d.recommendation?'Awaiting authorized supervisor decision.':'No final determination recorded. Submit a recommendation through the Action Menu.'));
  }else if(isApproved){
   host.append(grid(card('Decision',decisionRows),card('Approved Payment Arrangement',arrangementRows)));
   if(modified){
-   const changes=[
+   const changes=[...(upfrontRows.length?[['Initial Payment',rec.initialPayment,approvedUpfront]]:[]),
     ['Installment',rec.installment?'$'+rec.installment:'',approvedAmount?'$'+approvedAmount:''],
     ['Frequency',rec.frequency,approvedFrequency],
     ['Duration',rec.duration?rec.duration+' months':'',approvedDuration?approvedDuration+' months':'']
@@ -265,7 +267,7 @@ function ppDecisionTerms(){
  return section;
 }
 function ppCompactSummary(label,amount,frequency,duration,start){
- const el=make('div','ppProposalSummary');el.append(make('span','muted',label),make('strong','',('$'+(amount||'—'))+' · '+(frequency||'Monthly')+' · '+(duration||'—')+' months'+(start?' · Starts '+start:'')));return el;
+ const el=make('div','ppProposalSummary');el.append(make('span','muted',label),make('strong','',('$'+(amount||'—'))+' · '+(frequency||'Monthly')+' · '+(duration||'—')+' months'+(start?' · Starts '+start:'')));if(rec.arrangement==='Initial payment + monthly installments'){const initial=/borrower/i.test(label)?rec.initialPayment:(staff.decision.analystInitialPayment||rec.initialPayment);el.append(make('span','','Initial payment: $'+initial+' · Remaining balance: $'+(Number(rec.amount)-Number(initial)).toFixed(2)));}return el;
 }
 function ppConditionPicker(selected,otherText){
  const section=make('section','ppDecisionSection ppCompactConditions');section.append(make('h3','','Recommended Conditions'));
@@ -293,7 +295,7 @@ function openAction(a){
   const outcome=modalField('recommendation','Recommended Outcome *','select',d.recommendation||'Approve',['Approve','Approve with Conditions','Refer to Loan Restructuring','Deny']);section.append(outcome);
   const changed=d.analystTermsChoice==='modify';
   section.append(ppCompactSummary('Staff recommended payment plan',changed?d.analystInstallment:rec.installment,changed?d.analystFrequency:rec.frequency,changed?d.analystDuration:rec.duration,changed?d.analystStart:rec.startDate));
-  if(changed)section.append(make('div','muted ppApprovalOriginal','Borrower proposed $'+(rec.installment||'—')+' · '+(rec.frequency||'Monthly')+' · '+(rec.duration||'—')+' months'));
+  if(changed)section.append(make('div','muted ppApprovalOriginal','Borrower proposed '+(rec.initialPayment?'initial payment $'+rec.initialPayment+' + ':'')+'$'+(rec.installment||'—')+' · '+(rec.frequency||'Monthly')+' · '+(rec.duration||'—')+' months'));
   const conditionArea=make('div');section.append(conditionArea);
   const draw=()=>{conditionArea.replaceChildren();if(outcome.querySelector('select').value==='Approve with Conditions')conditionArea.append(ppConditionPicker(d.analystConditions,d.analystOtherConditions))};
   outcome.querySelector('select').addEventListener('change',draw);draw();
@@ -306,7 +308,7 @@ function openAction(a){
   section.append(make('p','','Recommended Outcome: '+d.recommendation));
   if(['Approve','Approve with Conditions'].includes(d.recommendation)){
    const changed=d.analystTermsChoice==='modify';section.append(ppCompactSummary('Analyst recommended payment plan',changed?d.analystInstallment:rec.installment,changed?d.analystFrequency:rec.frequency,changed?d.analystDuration:rec.duration,changed?d.analystStart:rec.startDate));
-   if(changed)section.append(make('p','muted','Changed from borrower proposal: $'+(rec.installment||'—')+' · '+(rec.frequency||'Monthly')+' · '+(rec.duration||'—')+' months'));
+   if(changed)section.append(make('p','muted','Changed from borrower proposal: '+(rec.initialPayment?'initial payment $'+rec.initialPayment+' + ':'')+'$'+(rec.installment||'—')+' · '+(rec.frequency||'Monthly')+' · '+(rec.duration||'—')+' months'));
    if(d.recommendation==='Approve with Conditions')section.append(make('p','','Recommended Conditions: '+(d.analystConditions||[]).join(', ')+(d.analystOtherConditions?' — '+d.analystOtherConditions:'')));
   }
   const ref=make('div','ppAnalystReference');ref.append(make('div','ppAnalystReferenceTitle','Analyst Recommendation  ·  Read only'));ref.append(make('div','ppAnalystReferenceCaption','Internal Comments / Rationale'));ref.append(make('div','ppAnalystReferenceText',d.rationale||'—'));section.append(ref);
