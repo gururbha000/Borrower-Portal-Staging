@@ -56,6 +56,8 @@
 #lahdLetterCard>.muted{margin:7px 22px 0;font-size:12px}
 #lahdLetterCard>.lahd-letter-actions{padding:13px 22px 20px}
 @media(max-width:600px){.modalbg .modal #modalBody{padding:16px}.modalbg .modal #modalTitle,.modalbg .modal .modalfooter{padding-left:16px;padding-right:16px}}
+</style><style id="pp-simple-action-ux">
+#ppSimpleClose{display:none}.modalbg.ppSimpleAction .modal{position:relative;width:min(560px,95vw)}.ppSimpleAction #ppSimpleClose{display:block;position:absolute;right:18px;top:15px;background:transparent;border:0;color:#52677e;font-size:26px;cursor:pointer}.ppSimpleAction #modalTitle{padding-right:55px}.ppSimpleAction #modalBody{padding:20px 26px 24px;scrollbar-gutter:auto}.ppSimpleAction #modalBody .formfield{margin:0 0 16px}.ppSimpleAction #modalBody label{margin:0 0 7px;font-size:14px}.ppSimpleAction #modalBody textarea{min-height:86px;resize:vertical}.ppSimpleAction #modalBody select{box-sizing:border-box}.ppSimpleAction #modalCancel{background:#fff;border:1px solid #bdcfe1;border-radius:5px;color:#24415e;font-weight:600}.ppSimpleAction .ppActionHint{font-size:12px;margin-top:-8px}.ppSimpleAction #modalSubmit{border-radius:5px}
 </style></head><body>
 <nav class="nav"><a href="staff-dashboard.html">← Staff Dashboard</a><a href="borrower-portal.html">Borrower Dashboard</a></nav><div class="top">Analyst Requests Workspace</div><div class="wrap">
 <div class="summary"><div><div class="lbl">REQUEST ID</div><div class="val" id="requestId"></div></div><div><div class="lbl">REQUEST TYPE</div><div class="val">Payment Plan</div></div><div><div class="lbl">PROJECT NAME</div><div class="val" id="projectHeader"></div></div><div class="ppLoanSummary"><div><div class="lbl">LOAN #</div><div class="val" id="loanHeader"></div></div><span class="badge" id="statusBadge"></span></div></div>
@@ -64,7 +66,7 @@
 <section class="panel hidden" id="docsPanel"><div class="ppDocHead"><div><h2>Documents</h2><p class="muted">Review submitted files and record document decisions. Sample previews do not contain actual file contents.</p></div><div class="ppDocControls"><button type="button" id="ppDownloadAll">Download All Available</button><button type="button" id="ppDownloadSelected" disabled>Download Selected (0)</button><button type="button" class="primary" id="ppAddDocument">+ Add Document</button></div></div><div id="documentList"></div><div id="documentReview" class="panel hidden"></div></section>
 <section class="panel hidden" id="decisionPanel"><h2>Determination Summary</h2><p class="muted">Read-only summary of the analyst recommendation and supervisor decision. Detailed history remains in Activity Log.</p><div id="decisionContent"></div></section>
 <section class="panel hidden" id="activityPanel"><h2>Activity Log</h2><div class="filters" id="activityFilters"></div><div id="activityContent"></div></section></div>
-<div class="modalbg" id="modalBg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><h2 id="modalTitle"></h2><div id="modalBody"></div><div class="modalfooter"><button id="modalCancel">Cancel</button><button class="primary" id="modalSubmit">Submit</button></div></div></div>
+<div class="modalbg" id="modalBg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle"><h2 id="modalTitle"></h2><button type="button" id="ppSimpleClose" aria-label="Close">×</button><div id="modalBody"></div><div class="modalfooter"><button id="modalCancel">Cancel</button><button class="primary" id="modalSubmit">Submit</button></div></div></div>
 <script>
 (function(){'use strict';
 const $=id=>document.getElementById(id), key='lahdPaymentPlanRequests', requestId=new URLSearchParams(location.search).get('requestId');
@@ -309,8 +311,19 @@ function openAction(a){
  action=a;$('actionMenu').classList.add('hidden');const d=staff.decision;
  const names={assign:'Assign Reviewer',return:'Return to Borrower',submit:'Submit for Supervisor Approval',review:'Review Recommendation',issue:'Issue Determination to Applicant'};
  $('modalTitle').textContent=names[a];const body=$('modalBody');body.replaceChildren();
- if(a==='assign')body.append(modalField('assignee','Assigned Reviewer','text',staff.assignee||''));
- if(a==='return')body.append(modalField('external','External Comment to Borrower *','textarea'));
+ modal.classList.toggle('ppSimpleAction',a==='assign'||a==='return');
+ modal.querySelector('.lahd-letter-modal-section')?.remove();
+ if(a==='assign'){
+  const current=staff.assignee||'';
+  const reviewers=[...new Set(['Tan B','James Wilson','Maria Hernandez',...(current&&current!=='Unassigned'?[current]:[])])];
+  const field=modalField('assignee','Assigned Reviewer *','select',current,['',...reviewers]);
+  field.querySelector('option').textContent='Select reviewer';field.querySelector('select').required=true;
+  body.append(field,modalField('assignmentInternal','Internal Comments (Staff Only)','textarea'));
+ }
+ if(a==='return'){
+  body.append(modalField('returnInternal','Internal Comments (Staff Only)','textarea'),modalField('external','External Comment (Borrower-Facing) *','textarea'));
+  body.append(make('div','muted ppActionHint','Visible to the borrower in the Borrower Portal.'));
+ }
  if(a==='submit'){
   const section=make('section','ppDecisionSection ppApprovalSummary');
   section.append(make('div','ppApprovalEyebrow','PAYMENT PLAN RECOMMENDATION'));
@@ -352,7 +365,7 @@ function openAction(a){
   body.append(make('p','muted','This prototype records issuance only. It does not send an email or publish to the Borrower Portal.'));
  }
 
- $('modalSubmit').textContent=a==='assign'?'Save Assignment':a==='submit'?'Submit for Approval':a==='review'?'Confirm Decision':a==='return'?'Return':a==='issue'?'Record Issuance':'Confirm';
+ $('modalSubmit').textContent=a==='assign'?'Save Assignment':a==='submit'?'Submit for Approval':a==='review'?'Confirm Decision':a==='return'?'Return to Borrower':a==='issue'?'Record Issuance':'Confirm';
  modal.classList.add('open');modal.querySelector('.modal')?.scrollTo(0,0)
 }
 function submitAction(){
@@ -403,13 +416,19 @@ function submitAction(){
   staff.decision.issuedAt=new Date().toISOString();
   audit('Determination issued to applicant','Outcome: '+staff.decision.outcome,'Workflow');
  }else if(action==='assign'){
-  staff.assignee=values.assignee||'Unassigned';audit('Reviewer assigned',staff.assignee,'Workflow');
+  if(!requireField('assignee'))return;
+  const previous=staff.assignee||'Unassigned';staff.assignee=values.assignee;
+  audit('Reviewer assigned',previous+' → '+staff.assignee,'Workflow');
+  if(values.assignmentInternal)audit('Assignment internal comments',values.assignmentInternal,'Staff Notes');
  }else if(action==='return'){
-  if(!requireField('external'))return;staff.status='Returned for Information';audit('Returned to borrower',values.external,'Workflow');
+  if(!requireField('external'))return;staff.status='Returned for Information';
+  staff.returnExternalComment=values.external;
+  audit('Returned to borrower',values.external,'Workflow');
+  if(values.returnInternal)audit('Return internal comments',values.returnInternal,'Staff Notes');
  }
  modal.classList.remove('open');renderHeader();setTab(['submit','review','issue'].includes(action)?'decision':tab);
 }
-$('editButton').onclick=()=>{editing=!editing;assocDraft=editing?{loans:[...assocState.loans],invoice:assocState.invoice}:null;renderStep()};document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{step=Number(b.dataset.step);editing=false;setTab('details')});$('previous').onclick=()=>{step=Math.max(0,step-1);editing=false;renderStep()};$('next').onclick=()=>{if(step===3)location.href='staff-dashboard.html';else{step++;editing=false;renderStep()}};document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));$('actionToggle').onclick=()=>$('actionMenu').classList.toggle('hidden');document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>openAction(b.dataset.action));$('modalCancel').onclick=()=>modal.classList.remove('open');$('modalSubmit').onclick=submitAction;modal.onclick=e=>{if(e.target===modal)modal.classList.remove('open')};renderHeader();setTab('details');
+$('editButton').onclick=()=>{editing=!editing;assocDraft=editing?{loans:[...assocState.loans],invoice:assocState.invoice}:null;renderStep()};document.querySelectorAll('[data-step]').forEach(b=>b.onclick=()=>{step=Number(b.dataset.step);editing=false;setTab('details')});$('previous').onclick=()=>{step=Math.max(0,step-1);editing=false;renderStep()};$('next').onclick=()=>{if(step===3)location.href='staff-dashboard.html';else{step++;editing=false;renderStep()}};document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));$('actionToggle').onclick=()=>$('actionMenu').classList.toggle('hidden');document.querySelectorAll('[data-action]').forEach(b=>b.onclick=()=>openAction(b.dataset.action));$('modalCancel').onclick=()=>modal.classList.remove('open');$('ppSimpleClose').onclick=$('modalCancel').onclick;$('modalSubmit').onclick=submitAction;modal.onclick=e=>{if(e.target===modal)modal.classList.remove('open')};renderHeader();setTab('details');
 })();
 </script><style id="lahd-letter-enhancement-style">
 .lahd-approval-banner{margin:14px 0;padding:14px 18px;border:1px solid #bfd4eb;border-left:4px solid #2865a0;background:#f2f7fd;border-radius:6px;display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap}.lahd-approval-banner strong{display:block;margin-bottom:4px}.lahd-letter-card{margin:18px 0;padding:18px;border:1px solid #d2dfeb;border-radius:8px;background:white}.lahd-letter-card h3{margin:0 0 9px;font-size:17px}.lahd-letter-row{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}.lahd-letter-actions{display:flex;gap:8px;flex-wrap:wrap}.lahd-letter-btn{border:1px solid #b6c9df;background:white;color:#174b7b;border-radius:5px;padding:9px 13px;cursor:pointer;font-weight:600}.lahd-letter-btn.primary{background:#15548b;color:white}.lahd-letter-badge{display:inline-block;background:#eaf2fa;color:#24537b;padding:5px 10px;border-radius:15px;font-size:12px;font-weight:700}.lahd-letter-preview-backdrop{position:fixed;inset:0;z-index:20000;background:#10283c99;display:flex;align-items:center;justify-content:center;padding:16px}.lahd-letter-preview{width:min(850px,96vw);max-height:92vh;overflow:auto;background:white;border-radius:9px;padding:22px}.lahd-letter-paper{background:#fff;border:1px solid #d4dfeb;padding:35px 42px;margin:16px 0;white-space:pre-wrap;line-height:1.7;color:#243b53;font:14px/1.7 Georgia,serif}.lahd-letter-modal-section{border:1px solid #d7e2ef;border-radius:7px;padding:14px;margin:16px 0;background:#f8fbff}.lahd-letter-modal-section p{margin:6px 0 12px}.lahd-letter-preview header{display:flex;justify-content:space-between;gap:10px;align-items:center}@media(max-width:650px){.lahd-letter-paper{padding:18px}}
